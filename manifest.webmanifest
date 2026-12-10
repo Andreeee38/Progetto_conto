@@ -20,5 +20,43 @@
    "type": "image/png",
    "purpose": "any maskable"
   }
+ ],
+ "shortcuts": [
+  {
+   "name": "Nuova spesa",
+   "short_name": "Nuova spesa",
+   "url": "./?azione=nuova",
+   "icons": [
+    {
+     "src": "icon-192.png",
+     "sizes": "192x192",
+     "type": "image/png"
+    }
+   ]
+  },
+  {
+   "name": "Posso permettermelo?",
+   "short_name": "Posso permettermelo?",
+   "url": "./?azione=posso",
+   "icons": [
+    {
+     "src": "icon-192.png",
+     "sizes": "192x192",
+     "type": "image/png"
+    }
+   ]
+  },
+  {
+   "name": "Calendario uscite",
+   "short_name": "Calendario uscite",
+   "url": "./?azione=calendario",
+   "icons": [
+    {
+     "src": "icon-192.png",
+     "sizes": "192x192",
+     "type": "image/png"
+    }
+   ]
+  }
  ]
 }
