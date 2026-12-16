@@ -197,6 +197,8 @@ details summary{cursor:pointer;font-size:12px;font-weight:700;padding:6px 0}
 
 .amt.neg,.summary b.neg{color:var(--bad)}
 .row.total{border-top:1px solid var(--line);margin-top:4px}
+
+[data-hide]{display:none!important}
 </style></head>
 <body><div id="app"></div>
 <script>
@@ -280,6 +282,8 @@ const Core = (() => {
     return prev ? { ...plans[prev], da: prev } : null;
   }
 
+  /* un'entrata puo' contenere il rimborso di spese di lavoro: nei conteggi vale solo il resto (sul conto arriva tutto) */
+  const netIncome = t => t.importo - (t.rimborso || 0);
   function monthStats({ tx, plans, recurring, goals, m, today, start = 1 }) {
     const { from, to } = periodRange(m, start);
     /* le spese di lavoro vengono rimborsate: restano fuori da ogni conteggio */
@@ -312,7 +316,7 @@ const Core = (() => {
     for (const t of out) byCat[t.cat] = (byCat[t.cat] || 0) + t.importo;
     for (const t of variable) byCatVar[t.cat] = (byCatVar[t.cat] || 0) + t.importo;
     return {
-      uscite: sum(out), entrate: sum(inc), fixed, quotas, plan, hasPlan, available, spent, spentToDate, left,
+      uscite: sum(out), entrate: sum(inc.map(t => ({ importo: netIncome(t) }))), fixed, quotas, plan, hasPlan, available, spent, spentToDate, left,
       from, to, total, elapsed, daysLeft, perDay: daysLeft ? Math.floor(Math.max(0, left) / daysLeft) : 0,
       expected, projected, projectedLeft: available - projected, pending, byCat, byCatVar, variable
     };
@@ -513,7 +517,7 @@ const Core = (() => {
     });
     return { items: out, extra: left };
   }
-  return { creditPaid, creditOpen, creditBalances, settleCredit, pad, iso, parse, ym, daysIn, addMonth, addDays, monthDiff, toCents, eur, plain, occurrence, occurrences, nextDue, goalQuota, goalSaved, planFor, monthStats, level, csv, periodOf, periodRange, dayDiff, flows, parseNum, kmCents, afford, carryOver, guessCat, suggestBudgets, netFromRal, savingsPlan, budgetsFromIncome, accountBalance, topChanges, reimburse, detrTotals, sanitaryRelief, detrCsv, annualCost, renewals, priceChange };
+  return { netIncome, creditPaid, creditOpen, creditBalances, settleCredit, pad, iso, parse, ym, daysIn, addMonth, addDays, monthDiff, toCents, eur, plain, occurrence, occurrences, nextDue, goalQuota, goalSaved, planFor, monthStats, level, csv, periodOf, periodRange, dayDiff, flows, parseNum, kmCents, afford, carryOver, guessCat, suggestBudgets, netFromRal, savingsPlan, budgetsFromIncome, accountBalance, topChanges, reimburse, detrTotals, sanitaryRelief, detrCsv, annualCost, renewals, priceChange };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
 
@@ -695,7 +699,7 @@ const emptyMsg = (text, btn = '') => `<div class="empty"><p>${text}</p>${btn}</d
 const isWaiting = t => !!t.acquisto && t.data > today();
 function txRow(t, withDate) {
   const c = cat(t.cat);
-  return `<button class="row" data-a="tx" data-id="${esc(t.id)}" data-m="${ym(t.data)}"><span class="ico" style="--cc:var(--c${+c.colore})">${esc(c.icona)}</span><span class="m"><b>${esc(t.nota || c.nome)}</b><small>${capNote(t)}${t.detr ? '🧾 730 · ' : ''}${t.lavoro ? `🧳 ${t.rimborsata ? 'rimborsata' : 'lavoro'}${tripName(t.viaggio) ? ` ${esc(tripName(t.viaggio))}` : ''} · ` : ''}${isWaiting(t) ? `⏳ ${t.tipo === 'entrata' ? 'arriva' : 'addebito'} ${shortDate(t.data)} · ` : withDate ? shortDate(t.data) + ' · ' : ''}${t.acquisto ? `${t.tipo === 'entrata' ? 'del' : 'acquisto'} ${shortDate(t.acquisto)} · ` : ''}${esc(c.nome)}${t.metodo ? ' · ' + esc(t.metodo) : ''}${t.ric ? ' · ricorrente' : ''}${t.foto?.length ? ' · 📎' : ''}</small></span><span class="amt ${t.tipo === 'entrata' ? 'in' : ''}">${t.tipo === 'entrata' ? '+' : '−'}${eur(t.importo)}</span></button>`;
+  return `<button class="row" data-a="tx" data-id="${esc(t.id)}" data-m="${ym(t.data)}"><span class="ico" style="--cc:var(--c${+c.colore})">${esc(c.icona)}</span><span class="m"><b>${esc(t.nota || c.nome)}</b><small>${capNote(t)}${t.detr ? '🧾 730 · ' : ''}${t.rimborso ? `🧳 di cui rimborso lavoro ${eur(t.rimborso)} · ` : ''}${t.lavoro ? `🧳 ${t.rimborsata ? 'rimborsata' : 'lavoro'}${tripName(t.viaggio) ? ` ${esc(tripName(t.viaggio))}` : ''} · ` : ''}${isWaiting(t) ? `⏳ ${t.tipo === 'entrata' ? 'arriva' : 'addebito'} ${shortDate(t.data)} · ` : withDate ? shortDate(t.data) + ' · ' : ''}${t.acquisto ? `${t.tipo === 'entrata' ? 'del' : 'acquisto'} ${shortDate(t.acquisto)} · ` : ''}${esc(c.nome)}${t.metodo ? ' · ' + esc(t.metodo) : ''}${t.ric ? ' · ricorrente' : ''}${t.foto?.length ? ' · 📎' : ''}</small></span><span class="amt ${t.tipo === 'entrata' ? 'in' : ''}">${t.tipo === 'entrata' ? '+' : '−'}${eur(t.importo)}</span></button>`;
 }
 function progress(label, value, max, icon, drill) {
   const lv = C.level(value, max), pct = max > 0 ? Math.min(100, value / max * 100) : value ? 100 : 0;
@@ -1067,7 +1071,7 @@ function accountsCard() {
 function yearCard() {
   const months = Array.from({ length: 12 }, (_, i) => C.addMonth(ui.month, i - 11));
   const own = m => periodTx(m).filter(t => !t.lavoro);
-  const data = months.map(m => ({ m, u: own(m).filter(t => t.tipo === 'uscita').reduce((a, t) => a + t.importo, 0), e: own(m).filter(t => t.tipo === 'entrata').reduce((a, t) => a + t.importo, 0) }));
+  const data = months.map(m => ({ m, u: own(m).filter(t => t.tipo === 'uscita').reduce((a, t) => a + t.importo, 0), e: own(m).filter(t => t.tipo === 'entrata').reduce((a, t) => a + netIn(t), 0) }));
   const max = Math.max(...data.map(d => Math.max(d.u, d.e)));
   if (!max) return card('Ultimi 12 mesi', emptyMsg('L’andamento compare quando registri dei movimenti.'));
   const W = 320, H = 130, base = 112, slot = W / 12;
@@ -1080,13 +1084,14 @@ function summaryCard() {
   const t = allTx().filter(x => !x.lavoro && x.data.startsWith(y) && x.data <= now);
   if (!t.length) return '';
   const out = t.filter(x => x.tipo === 'uscita'), sum = a => a.reduce((s, x) => s + x.importo, 0);
-  const u = sum(out), e = sum(t.filter(x => x.tipo === 'entrata'));
+  const u = sum(out), e = t.filter(x => x.tipo === 'entrata').reduce((s, x) => s + netIn(x), 0);
   const months = new Set(out.map(x => ym(x.data))).size;
   const by = {}; for (const x of out) by[x.cat] = (by[x.cat] || 0) + x.importo;
   const top = Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 3);
   return card(`Il tuo ${y} fino a oggi`, `<div class="summary"><div><span>Entrate</span><b>${eur(e)}</b></div><div><span>Uscite</span><b>${eur(u)}</b></div>${months ? `<div><span>Spesa media nei mesi registrati (${months})</span><b>${eur(Math.round(u / months))}</b></div>` : ''}<div class="tot"><span>Saldo</span><span>${eur(e - u)}</span></div></div>${top.length ? `<p class="small muted" style="margin-top:10px">Dove hai speso di più: ${top.map(([k, v]) => `${esc(cat(k).icona)} ${esc(cat(k).nome)} ${eur(v)}`).join(' · ')}</p>` : ''}`);
 }
 const total = a => a.reduce((s, t) => s + t.importo, 0);
+const netIn = t => C.netIncome(t);
 const nextFlows = () => C.flows({ tx: allTx(), recurring: list('ricorrenze'), today: today() });
 const KINDS = { rata: 'rata', addebito: 'addebito posticipato', ricorrente: 'ricorrente', programmato: 'programmato' };
 function flowRow(x, withDate) {
@@ -1353,7 +1358,7 @@ function txList() {
   const shown = t.slice(0, 300), days = {};
   for (const x of shown) (days[x.data] ||= []).push(x);
   const only = ui.filters.lavoro === 'si', work = only ? 0 : total(t.filter(x => x.lavoro && x.tipo === 'uscita'));
-  const net = a => a.filter(x => only || !x.lavoro).reduce((s, x) => s + (x.tipo === 'entrata' ? x.importo : -x.importo), 0);
+  const net = a => a.filter(x => only || !x.lavoro).reduce((s, x) => s + (x.tipo === 'entrata' ? netIn(x) : -x.importo), 0);
   return `<p class="small muted">${t.length} ${t.length === 1 ? 'movimento' : 'movimenti'} · totale ${eur(net(t))}${work ? ` · lavoro non contato ${eur(work)}` : ''}</p>` + Object.entries(days).map(([d, a]) => `<div class="day"><span>${dayName(d)}</span><span>${eur(net(a))}</span></div><section class="card" style="padding-block:6px">${a.map(x => txRow(x)).join('')}</section>`).join('') + (t.length > shown.length ? '<p class="small muted">Mostrati i primi 300. Usa i filtri per restringere.</p>' : '');
 }
 const option = (v, label, sel) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(label)}</option>`;
@@ -1501,10 +1506,11 @@ function txSheet(t, preset) {
   const favs = isNew ? favourites() : [];
   const workText = tipo => tipo === 'entrata' ? '🧳 Rimborso di lavoro (non contarlo)' : '🧳 Spesa di lavoro, la rimborsano (non contarla)';
   openSheet(isNew ? 'Nuovo movimento' : 'Modifica movimento', `${segPick('tipo', [['uscita', 'Uscita'], ['entrata', 'Entrata']], d.tipo)}${money('amt', d.importo)}
-    ${favs.length ? `<div class="f">Usate spesso<div class="chips">${pickers('fav', favs.map((x, i) => [String(i), `${esc(cat(x.cat).icona)} ${esc(x.nota)} · ${eur(x.importo)}`]), '')}</div></div>` : ''}
+    ${favs.length ? `<div class="f" id="favbox" ${d.tipo === 'entrata' ? 'data-hide' : ''}>Usate spesso<div class="chips">${pickers('fav', favs.map((x, i) => [String(i), `${esc(cat(x.cat).icona)} ${esc(x.nota)} · ${eur(x.importo)}`]), '')}</div></div>` : ''}
     <div class="f">Data<div class="chips">${quick(now)}${quick(C.addDays(now, -1))}<input type="date" id="date" value="${bought}" style="width:auto;flex:1;min-width:150px" aria-label="Data"></div></div>
     <div class="cats" id="cg">${catGrid(d.tipo, d.cat)}</div><p class="small muted" id="catguess" hidden></p>${newCatBox()}
-    <label class="check"><input type="checkbox" id="work" ${d.lavoro ? 'checked' : ''}><span id="workl">${workText(d.tipo)}</span></label>
+    <div class="f" id="rimbbox" ${d.tipo === 'entrata' && !d.lavoro ? '' : 'data-hide'}>Di cui rimborso di spese di lavoro (facoltativo)<input type="text" inputmode="decimal" id="rimb" autocomplete="off" placeholder="es. 150" value="${C.plain(d.rimborso)}"><span class="small" id="rimbinfo"></span>${toRefund().length ? `<button type="button" class="chip" data-s="rimball" style="align-self:flex-start">Rimborsi in attesa: ${eur(owed(toRefund()))} · usa questo importo</button><label class="check" id="markbox" hidden><input type="checkbox" id="markrimb"><span>Segna come rimborsate le ${toRefund().length} spese di lavoro in attesa</span></label>` : ''}</div>
+    <label class="check" id="workbox" ${d.tipo === 'entrata' && !(d.lavoro && !isNew) ? 'data-hide' : ''}><input type="checkbox" id="work" ${d.lavoro ? 'checked' : ''}><span id="workl">${workText(d.tipo)}</span></label>
     <div class="f" id="tripbox" ${d.lavoro ? '' : 'hidden'}>Trasferta<select id="trip">${option('', 'Nessuna', d.viaggio || '')}${list('trasferte').slice().sort((a, b) => b.dal.localeCompare(a.dal)).map(v => option(v.id, `${v.nome} (${tripDates(v)})`, d.viaggio)).join('')}${option('new', '+ Nuova trasferta', '')}</select><input type="text" id="tripname" maxlength="50" placeholder="Nome della trasferta" aria-label="Nome della nuova trasferta" hidden></div>
     ${detrField(d)}
     ${creditField(d, t)}
@@ -1516,7 +1522,7 @@ function txSheet(t, preset) {
       <div class="stack" id="chg" ${mode === 'ora' ? 'hidden' : ''} style="gap:6px">${isNew ? '<label class="f" id="nbox" hidden>Numero di rate (l’importo sopra è il totale)<input type="text" inputmode="numeric" id="nrate" value="3"></label><span class="small" id="firstl" hidden>Data della prima rata</span>' : ''}<input type="date" id="charge" value="${d.acquisto ? d.data : ''}" aria-label="Data di addebito"><span class="small" id="chinfo"></span></div></div>
     <label class="f">Nota (facoltativa)<input type="text" id="note" maxlength="80" value="${esc(d.nota)}"></label>
     <div class="f" id="photobox">Scontrino (facoltativo)<div class="thumbs" id="thumbs"></div><button type="button" class="btn sec" data-s="addphoto">📷 Aggiungi foto</button><input type="file" id="photo" accept="image/*" multiple hidden></div>
-    <div class="f" id="metbox">Pagato con (facoltativo)<div class="chips">${pickers('met', methods(d.metodo).map(m => [m, esc(m)]), d.metodo)}</div></div>
+    <div class="f" id="metbox"><span id="metl">${d.tipo === 'entrata' ? 'Accreditato su' : 'Pagato con'} (facoltativo)</span><div class="chips">${pickers('met', methods(d.metodo).map(m => [m, esc(m)]), d.metodo)}</div></div>
     <p class="small muted" id="cchint" hidden>Con la carta di credito i soldi di solito escono il mese dopo: scegli “Tra un mese” in “Quando escono i soldi”.</p>
     ${t?.gruppo ? '<div class="f">Questo movimento fa parte di un acquisto a rate.<button type="button" class="btn del" data-s="delall">Elimina tutte le rate</button></div>' : ''}
     ${isNew ? `<div class="f" id="repbox">Si ripete?<div class="chips">${pickers('freq', [['', 'No'], ...FREQS], '')}</div><span class="small" id="rh" hidden>Le scadenze passate vengono inserite subito. Fine e numero di rate si impostano dal Piano.</span></div>` : t.ric ? '<p class="small muted">Generato da una ricorrenza. La modifica vale solo per questo movimento.</p>' : ''}`,
@@ -1547,7 +1553,7 @@ function txSheet(t, preset) {
       });
       drawThumbs();
       photos.ok().then(ok => { if (!ok) el.querySelector('#photobox').hidden = true; });
-      const syncCard = () => { el.querySelector('#cchint').hidden = !(isNew && /credit/i.test(picked('met')) && picked('when') === 'ora'); };
+      const syncCard = () => { el.querySelector('#cchint').hidden = !(isNew && picked('tipo') === 'uscita' && /credit/i.test(picked('met')) && picked('when') === 'ora'); };
       let guessed = false;
       const hint = el.querySelector('#catguess'), noteEl = el.querySelector('#note');
       const clearGuess = () => { guessed = false; hint.hidden = true; };
@@ -1650,10 +1656,30 @@ function txSheet(t, preset) {
           work.checked = !!x.lavoro; syncWork();
           chargeInfo();
         }
-        if (k === 'tipo') { el.querySelector('#cg').innerHTML = catGrid(v, ''); el.querySelector('#whenl').textContent = whenLabel(v); syncWork(); }
+        if (k === 'tipo') { el.querySelector('#cg').innerHTML = catGrid(v, ''); el.querySelector('#whenl').textContent = whenLabel(v); syncKind(); }
         if (k === 'freq') { el.querySelector('#rh').hidden = !v; el.querySelector('#whenbox').hidden = !!v; }
       };
-      syncCharge(); syncTrip();
+      /* una entrata non ha rate, scontrino, spesa di lavoro né preferiti: tutto questo vale solo per le uscite */
+      const keepWork = d.tipo === 'entrata' && d.lavoro && !isNew;
+      const rimb = el.querySelector('#rimb'), markbox = el.querySelector('#markbox'), markrimb = el.querySelector('#markrimb'), dueRimb = owed(toRefund());
+      const rimbInfo = () => {
+        const a = C.toCents(val('amt')) || 0, r = C.toCents(val('rimb')) || 0, info = el.querySelector('#rimbinfo');
+        info.textContent = !r ? '' : r > a ? 'Il rimborso non può essere più dell’importo.' : `Nei conteggi questa entrata vale ${eur(a - r)}: ${eur(r)} sono rimborso. Sul conto arriva tutto.`;
+        if (markbox) { markbox.hidden = !(r && r === dueRimb); if (markbox.hidden) markrimb.checked = false; }
+      };
+      const syncKind = () => {
+        const inc = picked('tipo') === 'entrata';
+        if (inc && !keepWork) work.checked = false;
+        const hide = (id, on) => el.querySelector(id)?.toggleAttribute('data-hide', on);
+        hide('#favbox', inc); hide('#photobox', inc); hide('#workbox', inc && !keepWork); hide('#rimbbox', !(inc && !work.checked));
+        el.querySelectorAll('[data-pick="when"][data-v="mese"], [data-pick="when"][data-v="rate"]').forEach(b => b.toggleAttribute('data-hide', inc));
+        if (inc && ['mese', 'rate'].includes(picked('when'))) { el.querySelectorAll('[data-pick="when"]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === 'ora')); syncCharge(); }
+        el.querySelector('#metl').textContent = (inc ? 'Accreditato su' : 'Pagato con') + ' (facoltativo)';
+        syncWork(); syncCard();
+      };
+      el.addEventListener('input', rimbInfo); el.addEventListener('change', rimbInfo);
+      el.querySelector('[data-s="rimball"]')?.addEventListener('click', () => { rimb.value = C.plain(dueRimb); rimbInfo(); if (markrimb) markrimb.checked = true; });
+      syncCharge(); syncTrip(); syncKind(); rimbInfo();
       sheet.save = () => {
         const amount = C.toCents(val('amt')), c = picked('cat'), day = val('date'), agOn = work.checked && picked('tipo') === 'uscita' && el.querySelector('#agenzia').checked;
         if (!amount) return fail('Scrivi un importo maggiore di zero, per esempio 12,50.');
@@ -1674,6 +1700,9 @@ function txSheet(t, preset) {
           Promise.all(pend.map(p => photos.put(p.id, p.blob))).catch(() => toast('Non sono riuscito a salvare una foto.'));
           gone.forEach(id => photos.del(id).catch(() => {}));
         };
+        const rimbOn = picked('tipo') === 'entrata' && !work.checked ? C.toCents(val('rimb')) || 0 : 0;
+        if (rimbOn > amount) return fail('Il rimborso di lavoro non può essere più dell’importo.');
+        if (rimbOn && isNew && picked('freq')) return fail('Il rimborso di lavoro vale per una sola entrata: non si ripete ogni mese.');
         if (agOn && (picked('when') === 'rate' || (isNew && picked('freq')))) return fail('Una spesa pagata dall’agenzia non può essere a rate o ricorrente.');
         const credOk = picked('tipo') === 'uscita' && !work.checked, cName = credOk ? val('cname') : '', cAmt = C.toCents(val('camt')), cOld = t && credits().find(x => x.tx === t.id);
         if (cName) {
@@ -1700,6 +1729,8 @@ function txSheet(t, preset) {
         if (val('detr') && next.tipo === 'uscita' && !work.checked) next.detr = val('detr'); else delete next.detr;
         if (work.checked && next.tipo === 'uscita' && !agOn && el.querySelector('#refunded')?.checked) next.rimborsata = t.rimborsata || today(); else delete next.rimborsata;
         if (agOn) { next.agenzia = true; next.metodo = ''; } else delete next.agenzia;
+        if (rimbOn) next.rimborso = rimbOn; else delete next.rimborso;
+        const marked = rimbOn && markrimb?.checked && !markbox.hidden ? toRefund() : [];
         const freq = isNew ? picked('freq') : '';
         if (!freq) makeTrip();
         if (viaggio && viaggio !== 'new') next.viaggio = viaggio; else delete next.viaggio;
@@ -1707,9 +1738,9 @@ function txSheet(t, preset) {
         if (freq) {
           setList('ricorrenze', [...list('ricorrenze'), { id: uid(), nome: next.nota || cat(c).nome, tipo: next.tipo, importo: amount, cat: c, metodo: next.metodo, freq, inizio: day, fine: '', rate: 0, attiva: true, ultima: '', ...(next.lavoro && { lavoro: true }) }]);
           runRecurring();
-        } else { putTx(next, t); saveCredit(next, cName, cAmt, cOld, day); }
+        } else { putTx(next, t); saveCredit(next, cName, cAmt, cOld, day); marked.forEach(x => putTx({ ...x, rimborsata: next.data })); }
         closeSheet(); ui.month = periodOf(day); render();
-        toast(freq ? 'Ricorrenza creata' : next.acquisto ? `Salvato. Data ${next.tipo === 'entrata' ? 'di arrivo' : 'di addebito'}: ${shortDate(due)}, conta in ${monthName(periodOf(due), true)}.` : 'Movimento salvato', null, next.acquisto ? 5000 : 0);
+        toast(freq ? 'Ricorrenza creata' : next.acquisto ? `Salvato. Data ${next.tipo === 'entrata' ? 'di arrivo' : 'di addebito'}: ${shortDate(due)}, conta in ${monthName(periodOf(due), true)}.` : marked.length ? `Salvato. ${marked.length === 1 ? '1 spesa di lavoro segnata' : `${marked.length} spese di lavoro segnate`} come rimborsate.` : 'Movimento salvato', null, next.acquisto || marked.length ? 5000 : 0);
       };
       const del = el.querySelector('[data-s="del"]');
       if (del) del.addEventListener('click', () => { removeTx(t); closeSheet(); render(); toast('Movimento eliminato', () => { putTx(t); render(); }); });
@@ -1728,13 +1759,13 @@ function recSheet(r) {
     ${detrField(d)}
     <label class="f">Prima scadenza<input type="date" id="start" value="${d.inizio}"></label>
     <div class="two"><label class="f">Fine (facoltativa)<input type="date" id="end" value="${d.fine || ''}"></label><label class="f">Numero di rate<input type="text" inputmode="numeric" id="rate" placeholder="senza limite" value="${d.rate || ''}"></label></div>
-    <div class="f">Pagato con<div class="chips">${pickers('met', methods(d.metodo).map(m => [m, esc(m)]), d.metodo)}</div></div>
+    <div class="f"><span id="metl">${d.tipo === 'entrata' ? 'Accreditato su' : 'Pagato con'}</span><div class="chips">${pickers('met', methods(d.metodo).map(m => [m, esc(m)]), d.metodo)}</div></div>
     ${isNew ? '<p class="small muted">Le scadenze passate vengono inserite subito.</p>' : `<div class="f">Stato${segPick('on', [['1', 'Attiva'], ['0', 'Sospesa']], d.attiva ? '1' : '0')}</div><p class="small muted">Le modifiche valgono dalle prossime scadenze. I movimenti già inseriti restano.</p>`}`,
     saveBtn('Salva', !isNew), el => {
       wireNewCat(el);
       const syncDetr = () => { el.querySelector('#detrbox').hidden = !(picked('tipo') === 'uscita' && !el.querySelector('#work').checked); el.querySelector('#detrhint').hidden = true; };
       el.querySelector('#work').addEventListener('change', syncDetr);
-      sheet.onPick = (k, v) => { if (k === 'tipo') { el.querySelector('#cg').innerHTML = catGrid(v, ''); syncDetr(); } };
+      sheet.onPick = (k, v) => { if (k === 'tipo') { el.querySelector('#cg').innerHTML = catGrid(v, ''); el.querySelector('#metl').textContent = v === 'entrata' ? 'Accreditato su' : 'Pagato con'; syncDetr(); } };
       sheet.save = () => {
         const amount = C.toCents(val('amt')), c = picked('cat'), start = val('start'), end = val('end'), rate = val('rate');
         if (!amount) return fail('Scrivi un importo maggiore di zero.');
@@ -1962,7 +1993,7 @@ function validBackup(b) {
   const okAmt = v => Number.isInteger(v) && v >= 0, okDate = v => /^\d{4}-\d\d-\d\d$/.test(v), okId = v => typeof v === 'string' && /^[\w-]{1,80}$/.test(v);
   return Object.entries(b.docs).every(([k, d]) => {
     if (!isObj(d)) return false;
-    if (/^m-\d{4}-\d\d$/.test(k)) return Array.isArray(d.tx) && d.tx.every(t => isObj(t) && okId(t.id) && okAmt(t.importo) && okDate(t.data) && t.data.startsWith(k.slice(2)) && (t.acquisto === undefined || okDate(t.acquisto)) && (t.rimborsata === undefined || okDate(t.rimborsata)) && (t.viaggio === undefined || okId(t.viaggio)) && (t.detr === undefined || DETR.some(x => x[0] === t.detr)) && (t.foto === undefined || (Array.isArray(t.foto) && t.foto.length <= 10 && t.foto.every(okId))));
+    if (/^m-\d{4}-\d\d$/.test(k)) return Array.isArray(d.tx) && d.tx.every(t => isObj(t) && okId(t.id) && okAmt(t.importo) && okDate(t.data) && t.data.startsWith(k.slice(2)) && (t.acquisto === undefined || okDate(t.acquisto)) && (t.rimborso === undefined || (okAmt(t.rimborso) && t.rimborso <= t.importo)) && (t.rimborsata === undefined || okDate(t.rimborsata)) && (t.viaggio === undefined || okId(t.viaggio)) && (t.detr === undefined || DETR.some(x => x[0] === t.detr)) && (t.foto === undefined || (Array.isArray(t.foto) && t.foto.length <= 10 && t.foto.every(okId))));
     if (k === 'ricorrenze') return Array.isArray(d.items) && d.items.every(r => isObj(r) && okId(r.id) && okAmt(r.importo) && okDate(r.inizio) && ['settimana', 'mese', 'anno'].includes(r.freq) && (r.detr === undefined || DETR.some(x => x[0] === r.detr)));
     if (k === 'obiettivi') return Array.isArray(d.items) && d.items.every(g => isObj(g) && okId(g.id) && okAmt(g.target) && okDate(g.scadenza) && okDate(g.creato));
     if (k === 'piani') return isObj(d.mesi);
