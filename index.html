@@ -507,14 +507,16 @@ const Core = (() => {
     return Object.values(by).sort((a, b) => b.aperto - a.aperto || a.persona.localeCompare(b.persona));
   }
   /* un incasso copre prima i crediti più vecchi; extra = quanto supera il dovuto */
-  function settleCredit(items, persona, amount, data, newId) {
+  function settleCredit(items, persona, amount, data, newId, metodo = '', absorb = false) {
     const key = nameKey(persona), out = items.map(c => ({ ...c, incassi: (c.incassi || []).map(x => ({ ...x })) }));
-    let left = amount, n = 0;
+    let left = amount, n = 0, last = null;
     out.filter(c => nameKey(c.persona) === key && creditOpen(c) > 0).sort((a, b) => a.data.localeCompare(b.data) || a.id.localeCompare(b.id)).forEach(c => {
       if (left <= 0) return;
       const use = Math.min(left, creditOpen(c));
-      c.incassi.push({ id: `${newId}-${n++}`, data, importo: use }); left -= use;
+      last = { id: `${newId}-${n++}`, data, importo: use, ...(metodo && { metodo }) }; c.incassi.push(last); left -= use;
     });
+    /* se ti danno qualcosa in piu' del dovuto (es. 90 invece di 89,93) l'extra si somma all'ultimo incasso */
+    if (absorb && left > 0 && last) last.importo += left;
     return { items: out, extra: left };
   }
   return { netIncome, creditPaid, creditOpen, creditBalances, settleCredit, pad, iso, parse, ym, daysIn, addMonth, addDays, monthDiff, toCents, eur, plain, occurrence, occurrences, nextDue, goalQuota, goalSaved, planFor, monthStats, level, csv, periodOf, periodRange, dayDiff, flows, parseNum, kmCents, afford, carryOver, guessCat, suggestBudgets, netFromRal, savingsPlan, budgetsFromIncome, accountBalance, topChanges, reimburse, detrTotals, sanitaryRelief, detrCsv, annualCost, renewals, priceChange };
@@ -770,7 +772,8 @@ function categoryCard(s) {
   return card('Dove vanno i soldi', `<div class="donut"><svg viewBox="0 0 140 140" role="img" aria-label="Uscite per categoria">${arcs}<text x="70" y="66" text-anchor="middle" style="font-size:11px;fill:var(--ink2)">Uscite</text><text x="70" y="83" text-anchor="middle" style="font-size:14px;font-weight:800;fill:var(--ink)">${eur(tot)}</text></svg><ul>${shown.map(e => { const inner = `<i style="background:var(--c${+e.c})"></i><span>${esc(e.n)}</span><b>${eur(e.v)}</b>`; return `<li>${e.id ? `<button data-a="drill" data-id="${esc(e.id)}">${inner}</button>` : `<div>${inner}</div>`}</li>`; }).join('')}</ul></div>`, toggle);
 }
 const giri = () => list('giroconti');
-const balanceOf = n => C.accountBalance({ saldo: settings().saldi[n], nome: n, tx: allTx(), giri: giri(), oggi: today() });
+const creditIn = () => list('crediti').flatMap(c => (c.incassi || []).filter(i => i.metodo).map(i => ({ tipo: 'entrata', importo: i.importo, data: i.data, metodo: i.metodo })));
+const balanceOf = n => C.accountBalance({ saldo: settings().saldi[n], nome: n, tx: [...allTx(), ...creditIn()], giri: giri(), oggi: today() });
 const signed = v => (v < 0 ? '−' : '') + eur(Math.abs(v));
 const DETR = [['sanitarie', 'Spese sanitarie'], ['istruzione', 'Istruzione'], ['mutuo', 'Interessi del mutuo'], ['assicurazioni', 'Assicurazioni'], ['affitto', 'Affitto'], ['sport', 'Sport dei ragazzi'], ['casa', 'Casa: ristrutturazione e bonus'], ['liberali', 'Erogazioni liberali'], ['funebri', 'Spese funebri'], ['altro', 'Altro']];
 const detrName = k => DETR.find(x => x[0] === k)?.[1] || k;
@@ -898,7 +901,7 @@ function balSheet(nome) {
       sheet.save = () => {
         const t = val('bal'), v = t === '' ? null : C.toCents(t);
         if (v === null) return fail('Scrivi il saldo con solo numeri, per esempio 120,50.');
-        const base = v - C.accountBalance({ saldo: { importo: 0, data: today() }, nome, tx: allTx(), giri: giri(), oggi: today() });
+        const base = v - C.accountBalance({ saldo: { importo: 0, data: today() }, nome, tx: [...allTx(), ...creditIn()], giri: giri(), oggi: today() });
         setSettings({ saldi: { ...settings().saldi, [nome]: { importo: base, data: today() } } }); closeSheet(); render(); toast('Saldo salvato');
       };
       armed(el.querySelector('[data-s="stop"]'), () => { const x = { ...settings().saldi }; delete x[nome]; setSettings({ saldi: x }); closeSheet(); render(); });
@@ -962,7 +965,7 @@ function personSheet(name) {
   const rows = g.items.slice().sort((a, b) => b.data.localeCompare(a.data)).map(c => `<button class="row" data-a="creditx" data-id="${esc(c.id)}"><span class="m"><b>${esc(c.nota || 'Senza nota')}</b><small>${shortDate(c.data)}${C.creditPaid(c) ? ` · ricevuti ${eur(C.creditPaid(c))}` : ''}</small></span><span class="amt">${C.creditOpen(c) ? eur(C.creditOpen(c)) : '✓'}</span></button>`).join('');
   const body = `<div class="summary"><div><span>Ti deve ancora</span><b>${eur(g.aperto)}</b></div><div><span>Già ricevuti</span><b>${eur(g.incassato)}</b></div></div>${rows}
     <button type="button" class="link" data-s="more" style="margin:8px 0">+ Altra spesa per ${esc(g.persona)}</button>
-    ${g.aperto > 0 ? `<div class="two"><label class="f">Ricevuto €<input type="text" inputmode="decimal" id="rcv" value="${C.plain(g.aperto)}" autocomplete="off"></label><label class="f">Data<input type="date" id="rdate" value="${today()}"></label></div><div class="note" id="err" role="alert" hidden></div><p class="small muted">Puoi scrivere anche una cifra più piccola: copre prima le spese più vecchie. I soldi ricevuti non entrano tra le entrate dei movimenti.</p>` : '<p class="small muted">Tutto saldato ✓</p>'}`;
+    ${g.aperto > 0 ? `<div class="two"><label class="f">Ricevuto €<input type="text" inputmode="decimal" id="rcv" value="${C.plain(g.aperto)}" autocomplete="off"></label><label class="f">Data<input type="date" id="rdate" value="${today()}"></label></div><div class="note" id="err" role="alert" hidden></div><div class="f">Ricevuti su (facoltativo)<div class="chips">${pickers('met', methods().map(m => [m, esc(m)]), '')}</div></div><p class="small muted">Puoi scrivere anche una cifra più piccola: copre prima le spese più vecchie. Se ti hanno dato qualcosa in più (per esempio 90 € invece di 89,93 €) lo segno lo stesso. Se scegli il conto, il suo saldo sale; i soldi ricevuti non entrano tra le entrate dei movimenti.</p>` : '<p class="small muted">Tutto saldato ✓</p>'}`;
   openSheet(g.persona, body, g.aperto > 0 ? '<button type="button" class="btn sec" data-s="ask">Promemoria</button><button type="button" class="btn" data-s="recv">Segna ricevuto</button>' : '<button type="button" class="btn" data-s="close">Chiudi</button>', el => {
     wireRows(el, '[data-a="creditx"]', b => creditSheet(credits().find(c => c.id === b.dataset.id)));
     el.querySelector('[data-s="more"]').addEventListener('click', () => creditSheet(null, g.persona));
@@ -976,11 +979,11 @@ function personSheet(name) {
     if (recv) recv.addEventListener('click', () => {
       const amt = C.toCents(val('rcv')), data = val('rdate');
       if (!amt) return fail('Scrivi quanto hai ricevuto.');
-      if (amt > g.aperto) return fail(`Ti deve ancora ${eur(g.aperto)}: non puoi segnare di più.`);
+      if (amt - g.aperto > Math.max(1000, g.aperto)) return fail(`Ti deve ${eur(g.aperto)}: ${eur(amt)} è molto di più, controlla l’importo.`);
       if (!/^\d{4}-\d\d-\d\d$/.test(data)) return fail('Scegli la data.');
-      const before = credits(), r = C.settleCredit(before, g.persona, amt, data, uid());
+      const before = credits(), met = picked('met'), r = C.settleCredit(before, g.persona, amt, data, uid(), met, true);
       setList('crediti', r.items); closeSheet(); render();
-      toast(`Ricevuti ${eur(amt)} da ${g.persona}`, () => { setList('crediti', before); render(); });
+      toast(`Ricevuti ${eur(amt)} da ${g.persona}${met ? ` su ${met}` : ''}${r.extra > 0 ? ` (${eur(r.extra)} in più del dovuto)` : ''}`, () => { setList('crediti', before); render(); }, 5000);
     });
   });
 }
@@ -989,7 +992,7 @@ function creditSheet(c, persona = '') {
   openSheet(isNew ? 'Nuovo credito' : 'Credito', `<label class="f">Chi ti deve i soldi<input type="text" id="cp" maxlength="40" list="cnames" autocomplete="off" value="${esc(d.persona)}" placeholder="es. Marco"></label>${nameList()}
     <div class="two"><label class="f">Importo €<input type="text" inputmode="decimal" id="ca" value="${C.plain(c?.importo)}" autocomplete="off"></label><label class="f">Data<input type="date" id="cd" value="${d.data}"></label></div>
     <label class="f">Per cosa (facoltativo)<input type="text" id="cn" maxlength="60" value="${esc(d.nota)}" placeholder="Cena, biglietti…"></label>
-    ${c && (c.incassi || []).length ? `<div class="summary"><div class="small muted"><span><b>Soldi già ricevuti</b></span></div>${c.incassi.map(x => `<div><span>${shortDate(x.data)}</span><b>${eur(x.importo)} <button type="button" class="link" data-s="undo" data-i="${esc(x.id)}">Annulla</button></b></div>`).join('')}</div>` : ''}
+    ${c && (c.incassi || []).length ? `<div class="summary"><div class="small muted"><span><b>Soldi già ricevuti</b></span></div>${c.incassi.map(x => `<div><span>${shortDate(x.data)}${x.metodo ? ` · ${esc(x.metodo)}` : ''}</span><b>${eur(x.importo)} <button type="button" class="link" data-s="undo" data-i="${esc(x.id)}">Annulla</button></b></div>`).join('')}</div>` : ''}
     <div class="note" id="err" role="alert" hidden></div>`, saveBtn('Salva', !isNew), el => {
       sheet.save = () => {
         const persona = val('cp'), imp = C.toCents(val('ca')), data = val('cd');
@@ -1998,7 +2001,7 @@ function validBackup(b) {
     if (k === 'obiettivi') return Array.isArray(d.items) && d.items.every(g => isObj(g) && okId(g.id) && okAmt(g.target) && okDate(g.scadenza) && okDate(g.creato));
     if (k === 'piani') return isObj(d.mesi);
     if (k === 'giroconti') return Array.isArray(d.items) && d.items.every(g => isObj(g) && okId(g.id) && okAmt(g.importo) && okDate(g.data) && typeof g.da === 'string' && typeof g.a === 'string' && (g.nota === undefined || typeof g.nota === 'string'));
-    if (k === 'crediti') return Array.isArray(d.items) && d.items.length <= 2000 && d.items.every(c => isObj(c) && okId(c.id) && okAmt(c.importo) && okDate(c.data) && typeof c.persona === 'string' && c.persona.trim().length > 0 && c.persona.length <= 60 && (c.incassi === undefined || (Array.isArray(c.incassi) && c.incassi.length <= 500 && c.incassi.every(x => isObj(x) && okId(x.id) && okAmt(x.importo) && okDate(x.data)))));
+    if (k === 'crediti') return Array.isArray(d.items) && d.items.length <= 2000 && d.items.every(c => isObj(c) && okId(c.id) && okAmt(c.importo) && okDate(c.data) && typeof c.persona === 'string' && c.persona.trim().length > 0 && c.persona.length <= 60 && (c.incassi === undefined || (Array.isArray(c.incassi) && c.incassi.length <= 500 && c.incassi.every(x => isObj(x) && okId(x.id) && okAmt(x.importo) && okDate(x.data) && (x.metodo === undefined || typeof x.metodo === 'string')))));
     if (k === 'trasferte') return Array.isArray(d.items) && d.items.every(v => isObj(v) && okId(v.id) && typeof v.nome === 'string' && okDate(v.dal) && okDate(v.al));
     if (k === 'impostazioni') return (d.massimaliGruppo === undefined || (Array.isArray(d.massimaliGruppo) && d.massimaliGruppo.length <= 20 && d.massimaliGruppo.every(g => isObj(g) && okId(g.id) && Array.isArray(g.cats) && g.cats.length >= 2 && g.cats.length <= 30 && g.cats.every(x => typeof x === 'string') && typeof g.se === 'string' && g.cats.includes(g.se) && okAmt(g.importo)))) && (d.massimali === undefined || (Array.isArray(d.massimali) && d.massimali.length <= 60 && d.massimali.every(c => isObj(c) && typeof c.cat === 'string' && ['spesa', 'giorno', 'viaggio'].includes(c.per) && okAmt(c.importo)))) && (d.saldi === undefined || (isObj(d.saldi) && Object.values(d.saldi).every(v => isObj(v) && Number.isInteger(v.importo) && Math.abs(v.importo) <= 1e10 && okDate(v.data)))) && (d.metodi === undefined || (Array.isArray(d.metodi) && d.metodi.length <= 30 && d.metodi.every(m => typeof m === 'string' && m.length <= 40))) && (d.ral === undefined || (Number.isInteger(d.ral) && d.ral >= 0 && d.ral <= 1e10)) && (d.nettoMensile === undefined || (Number.isInteger(d.nettoMensile) && d.nettoMensile >= 0 && d.nettoMensile <= 1e9)) && (d.mensilita === undefined || [12, 13, 14].includes(d.mensilita)) && (d.quotaRisparmio === undefined || (Number.isInteger(d.quotaRisparmio) && d.quotaRisparmio >= 1 && d.quotaRisparmio <= 80)) && (d.addizionali === undefined || (typeof d.addizionali === 'number' && d.addizionali >= 0 && d.addizionali <= 6)) && (d.tariffaKm === undefined || (typeof d.tariffaKm === 'number' && d.tariffaKm > 0 && d.tariffaKm <= 10)) && (d.inizioMese === undefined || (Number.isInteger(d.inizioMese) && d.inizioMese >= 1 && d.inizioMese <= 28)) && Array.isArray(d.categorie) && Array.isArray(d.home) && d.home.every(w => w.id in WIDGETS);
     return false;
